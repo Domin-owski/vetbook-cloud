@@ -54,6 +54,21 @@ jobs:
     needs: [secret-scan, vulnerability-scan]
     timeout-minutes: 15
 
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ci_user
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: vetbook_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci_user -d vetbook_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -63,53 +78,55 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Check frontend server syntax
-        working-directory: frontend
-        run: node --check server.mjs
-
       - name: Build frontend
         working-directory: frontend
         env:
           VITE_API_BASE_URL: /api
         run: |
+          npm ci
+          node --check server.mjs
           npm run build
           cp server.mjs dist/server.mjs
-
-      - name: Check frontend build output
-        working-directory: frontend
-        run: |
           test -s dist/index.html
           test -d dist/assets
           test -s dist/server.mjs
-          echo "PASS: frontend build contains HTML, assets and server"
 
       - name: Install backend dependencies
         working-directory: backend
         run: npm ci
 
-      - name: Check backend JavaScript syntax
+      - name: Check backend syntax
         working-directory: backend
         run: |
           find src -type f -name '*.js' -print0 |
             xargs -0 -r -n 1 node --check
 
-      - name: Test backend HTTP endpoints
-        working-directory: backend
+      - name: Test health checks and frontend proxy
         env:
-          PORT: '3000'
           DATABASE_URL: postgresql://ci_user:ci_password@localhost:5432/vetbook_ci
         run: |
-          node src/server.js > /tmp/vetbook-api.log 2>&1 &
+          PORT=3000 node backend/src/server.js \
+            > /tmp/vetbook-api.log 2>&1 &
           API_PID=$!
-          trap 'kill "$API_PID" 2>/dev/null || true' EXIT
+
+          PORT=3001 \
+            DATABASE_URL=postgresql://ci_user:ci_password@127.0.0.1:5999/vetbook_ci \
+            node backend/src/server.js \
+            > /tmp/vetbook-api-down.log 2>&1 &
+          DOWN_PID=$!
+
+          PORT=8080 \
+            API_ORIGIN=http://127.0.0.1:3000 \
+            node frontend/dist/server.mjs \
+            > /tmp/vetbook-web.log 2>&1 &
+          WEB_PID=$!
+
+          trap 'kill "$API_PID" "$DOWN_PID" "$WEB_PID" 2>/dev/null || true' EXIT
 
           READY=0
           for attempt in {1..30}; do
-            if curl --fail --silent http://localhost:3000/health > /dev/null; then
+            if curl --fail --silent \
+              http://127.0.0.1:8080/health > /dev/null; then
               READY=1
               break
             fi
@@ -118,28 +135,74 @@ jobs:
 
           if [ "$READY" -ne 1 ]; then
             cat /tmp/vetbook-api.log
+            cat /tmp/vetbook-web.log
             exit 1
           fi
 
           node --input-type=module <<'JS'
           import assert from "node:assert/strict";
 
-          const health = await fetch("http://localhost:3000/health");
-          assert.equal(health.status, 200);
+          const healthy = await fetch(
+            "http://127.0.0.1:3000/health"
+          );
 
-          const body = await health.json();
-          assert.equal(body.status, "ok");
-          assert.equal(body.service, "VetBook API");
-          console.log("PASS: GET /health returns the expected response");
+          assert.equal(healthy.status, 200);
+
+          const healthyBody = await healthy.json();
+
+          assert.equal(healthyBody.status, "UP");
+          assert.equal(healthyBody.database, "UP");
+
+          console.log(
+            "PASS: database available -> HTTP 200, status UP"
+          );
+
+          const unhealthy = await fetch(
+            "http://127.0.0.1:3001/health",
+            { signal: AbortSignal.timeout(10000) }
+          );
+
+          assert.equal(unhealthy.status, 500);
+
+          const unhealthyBody = await unhealthy.json();
+
+          assert.equal(unhealthyBody.status, "DOWN");
+          assert.equal(unhealthyBody.database, "DOWN");
+
+          console.log(
+            "PASS: database unavailable -> HTTP 500, status DOWN"
+          );
+
+          const proxy = await fetch(
+            "http://127.0.0.1:8080/health"
+          );
+
+          assert.equal(proxy.status, 200);
+          assert.equal((await proxy.json()).status, "UP");
+
+          console.log(
+            "PASS: frontend forwards health check to backend"
+          );
+
+          const home = await fetch(
+            "http://127.0.0.1:8080/"
+          );
+
+          assert.equal(home.status, 200);
+
+          console.log(
+            "PASS: frontend serves the application"
+          );
 
           const missing = await fetch(
-            "http://localhost:3000/ci-route-that-does-not-exist"
+            "http://127.0.0.1:8080/api/ci-route-that-does-not-exist"
           );
+
           assert.equal(missing.status, 404);
 
-          const error = await missing.json();
-          assert.equal(error.error, "Nie znaleziono endpointu");
-          console.log("PASS: unknown endpoint returns 404");
+          console.log(
+            "PASS: frontend forwards backend HTTP 404"
+          );
           JS
 
   deploy-backend:
@@ -147,7 +210,7 @@ jobs:
     needs: build-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
 
     permissions:
       contents: read
@@ -162,7 +225,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install backend production dependencies
+      - name: Install backend dependencies
         working-directory: backend
         run: npm ci --omit=dev
 
@@ -185,7 +248,7 @@ jobs:
     needs: build-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
 
     permissions:
       contents: read
@@ -210,7 +273,6 @@ jobs:
           npm run build
           cp server.mjs dist/server.mjs
           test -s dist/index.html
-          test -d dist/assets
           test -s dist/server.mjs
 
       - name: Login to Azure

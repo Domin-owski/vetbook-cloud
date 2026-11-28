@@ -1,143 +1,98 @@
 # VetBook Cloud
 
-Aplikacja do przeglądania i rezerwowania wizyt weterynaryjnych. Użytkownik może wybrać dzień w kalendarzu, sprawdzić dostępne terminy oraz zarezerwować wizytę. Aplikacja umożliwia również dodawanie, edytowanie i usuwanie terminów.
+VetBook Cloud to aplikacja do przeglądania i rezerwowania wizyt weterynaryjnych. Użytkownik może wybrać dzień w kalendarzu, sprawdzić wolne terminy oraz zarezerwować wizytę. Aplikacja umożliwia również dodawanie, edytowanie i usuwanie terminów.
 
-## Autor
+Repozytorium projektu: [github.com/Domin-owski/vetbook-cloud](https://github.com/Domin-owski/vetbook-cloud)
 
-Dominik Janowski  
-Numer albumu: 61698  
-GitHub: [Domin-owski](https://github.com/Domin-owski)
+Aplikacja: [VetBook Cloud](https://vetbook-web-61698-bwaaeyeug6azdkd0.norwayeast-01.azurewebsites.net/)
 
-## Adresy projektu
+## Funkcje aplikacji
 
-- Repozytorium: https://github.com/Domin-owski/vetbook-cloud
-- Aplikacja: https://vetbook-web-61698-bwaaeyeug6azdkd0.norwayeast-01.azurewebsites.net/
-- API przez frontend: https://vetbook-web-61698-bwaaeyeug6azdkd0.norwayeast-01.azurewebsites.net/api/appointments
+- kalendarz wizyt z oznaczeniem wolnych i zajętych dni,
+- pobieranie terminów z REST API,
+- dodawanie nowych wizyt,
+- edytowanie istniejących terminów,
+- rezerwowanie wizyt,
+- usuwanie wizyt,
+- wybór lekarza z listy,
+- walidacja formularza,
+- komunikaty ładowania, błędów i powodzenia operacji,
+- przechowywanie danych w PostgreSQL.
 
-Po zastosowaniu ograniczeń dostępu backend będzie dostępny dla serwera frontendu, a bezpośrednie wywołanie jego publicznego adresu z komputera użytkownika powinno zwracać HTTP 403.
+## Stos technologiczny
 
-## Funkcje
-
-- Kalendarz z oznaczeniem dostępnych terminów.
-- Pobieranie wizyt z bazy danych przez REST API.
-- Dodawanie terminów.
-- Edytowanie wizyt.
-- Rezerwowanie dostępnych terminów.
-- Usuwanie wizyt.
-- Wybór lekarza.
-- Walidacja danych formularza.
-- Komunikaty ładowania i błędów.
-
-## Technologie
-
-| Element | Technologia |
-|---|---|
-| Frontend | React, Vite |
-| Serwer frontendu | Node.js, plik `frontend/server.mjs` |
-| Backend | Node.js, Express |
-| Baza danych | PostgreSQL |
-| Hosting | Azure App Service na Linux |
-| Sieć | Azure Virtual Network |
-| Kontrola ruchu | Network Security Groups, App Service Access Restrictions |
-| Automatyzacja wdrożeń | GitHub Actions |
-| Logowanie procesu wdrożenia | OpenID Connect i Azure Managed Identity |
-| Skanowanie sekretów | Gitleaks |
-| Skanowanie podatności | Trivy |
-| Opis części infrastruktury | Terraform |
+- Frontend: React + Vite,
+- Backend: Node.js + Express,
+- Baza danych: PostgreSQL,
+- Hosting: Azure App Service na Linux,
+- Sieć: Azure Virtual Network,
+- Zabezpieczenia sieciowe: Network Security Groups i App Service Access Restrictions,
+- Infrastructure as Code: Terraform,
+- CI/CD: GitHub Actions,
+- Monitoring: Azure Monitor i Log Analytics,
+- Komunikacja: REST API i JSON.
 
 ## Architektura
 
-Projekt składa się z trzech warstw:
+Projekt wykorzystuje architekturę trójwarstwową:
 
-1. Web: interfejs React oraz serwer Node.js udostępniający pliki frontendu i przekazujący żądania do API.
-2. App: REST API obsługujące wizyty i komunikację z bazą danych.
-3. DB: prywatna baza PostgreSQL.
+1. Warstwa prezentacji: aplikacja React/Vite.
+2. Warstwa aplikacji: REST API Node.js/Express.
+3. Warstwa danych: PostgreSQL.
 
-Przeglądarka wysyła żądania pod `/api/appointments` na domenie frontendu. Serwer frontendu przekazuje je do backendu przez HTTPS. Backend wykonuje operacje w PostgreSQL.
+W środowisku Azure przygotowano sieć `vnet-vetbook` o zakresie `10.0.0.0/16`:
 
-Dzięki temu przeglądarka nie musi bezpośrednio wywoływać domeny backendu.
-
-### Zasoby Azure
-
-| Zasób | Nazwa |
-|---|---|
-| Subskrypcja | Azure for Students |
-| Grupa zasobów | `rg-vetbook-cloud` |
-| Frontend | `vetbook-web-61698` |
-| Backend | `vetbook-api-61698` |
-| App Service Plan | `ASP-rgvetbookcloud-9dc0` |
-| Plan hostingu | Basic B1 |
-| Serwer PostgreSQL | `psql-vetbook-61698` |
-| Baza używana przez aplikację w Azure | `postgres` |
-| Sieć wirtualna | `vnet-vetbook` |
-| Tożsamość procesu wdrożenia | `id-vetbook-github` |
-
-### Podział sieci
-
-Sieć `vnet-vetbook` ma zakres `10.0.0.0/16`.
-
-| Warstwa | Podsieć | Zakres | NSG |
-|---|---|---|---|
-| Web | `snet-web` | `10.0.1.0/24` | `nsg-web` |
-| App | `snet-app` | `10.0.2.0/24` | `nsg-app` |
-| DB | `snet-db` | `10.0.3.0/24` | `nsg-db` |
-
-Frontend korzysta z integracji VNet z `snet-web`. Backend korzysta z integracji VNet z `snet-app`.
-
-PostgreSQL pracuje w trybie Private access w `snet-db`. Do rozwiązywania nazwy serwera używana jest prywatna strefa DNS:
-
-```text
-psql-vetbook-61698.private.postgres.database.azure.com
-```
-
-Podsieć `snet-web` przygotowano do korzystania z Service Endpoint `Microsoft.Web`.
-
-Integracja VNet aplikacji App Service obsługuje jej połączenia wychodzące. Dostęp przychodzący do publicznego adresu API jest kontrolowany osobno przez App Service Access Restrictions.
-
-## Struktura projektu
-
-```text
-.github/
-  workflows/
-    ci.yml
-backend/
-  src/
-  sql/
-    init.sql
-  package.json
-frontend/
-  src/
-    config/
-      api.js
-  public/
-  server.mjs
-  package.json
-config/
-docs/
-terraform/
-README.md
-```
-
-## REST API
-
-| Metoda | Endpoint | Zastosowanie |
+| Podsieć | Zakres | Przeznaczenie |
 |---|---|---|
-| GET | `/health` | Sprawdzenie działania procesu backendu |
-| GET | `/api/appointments` | Pobranie listy wizyt |
+| snet-web | 10.0.1.0/24 | Integracja sieciowa frontendu |
+| snet-app | 10.0.2.0/24 | Integracja sieciowa backendu |
+| snet-db | 10.0.3.0/24 | PostgreSQL |
+
+![Architektura VetBook Cloud w Azure](docs/architecture-3tier.svg)
+
+Szczegółowy opis znajduje się w pliku [docs/architecture.md](docs/architecture.md).
+
+Frontend działa w App Service `vetbook-web-61698`, a backend w `vetbook-api-61698`. Obie aplikacje korzystają ze wspólnego planu `ASP-rgvetbookcloud-9dc0`.
+
+Serwer Node.js frontendu udostępnia zbudowaną aplikację i przekazuje żądania `/api/` do backendu. Przeglądarka komunikuje się z API przez domenę frontendu.
+
+Backend łączy się z PostgreSQL przez integrację VNet z podsiecią `snet-app`. Baza jest dostępna prywatnie w `snet-db`.
+
+Dostęp przychodzący do API jest ograniczony przez App Service Access Restrictions. Bezpośrednie żądanie z niedozwolonego źródła otrzymuje HTTP 403, natomiast frontend może przekazywać żądania do backendu.
+
+Grupa `nsg-db` dopuszcza połączenia TCP na port 5432 z podsieci `10.0.2.0/24` i blokuje pozostały ruch z VirtualNetwork.
+
+## Zmiana dostawcy chmury
+
+Pierwotnie projekt zakładał wykorzystanie AWS. Dostawca został zmieniony na Microsoft Azure ze względu na dostępność subskrypcji Azure for Students.
+
+Zachowano architekturę trójwarstwową, a usługi AWS zastąpiono ich odpowiednikami w Azure:
+
+- AWS VPC zastąpiono Azure Virtual Network,
+- AWS IAM zastąpiono Microsoft Entra ID i Azure RBAC,
+- Security Groups zastąpiono Network Security Groups,
+- Amazon RDS zastąpiono Azure Database for PostgreSQL.
+
+Serwer `psql-vetbook-61698` działa jako Azure Database for PostgreSQL Flexible Server z prywatnym dostępem przez podsieć `snet-db`.
+
+Kod aplikacji korzysta ze zmiennej `DATABASE_URL`, dzięki czemu parametry połączenia można zmieniać bez modyfikowania kodu źródłowego.
+
+## Endpointy REST API
+
+| Metoda | Endpoint | Opis |
+|---|---|---|
+| GET | `/health` | Sprawdzenie API i połączenia z PostgreSQL |
+| GET | `/api/appointments` | Pobranie wszystkich wizyt |
 | GET | `/api/appointments/:id` | Pobranie jednej wizyty |
-| POST | `/api/appointments` | Dodanie wizyty |
-| PATCH | `/api/appointments/:id` | Edycja lub rezerwacja wizyty |
+| POST | `/api/appointments` | Dodanie nowej wizyty |
+| PATCH | `/api/appointments/:id` | Aktualizacja lub rezerwacja wizyty |
 | DELETE | `/api/appointments/:id` | Usunięcie wizyty |
 
-Endpoint `/health` znajduje się na backendzie. Serwer frontendu przekazuje wyłącznie ścieżki zaczynające się od `/api/`.
-
-Odpowiedź `/health` potwierdza działanie procesu API. Sama nie potwierdza połączenia z bazą danych.
-
-Przykładowe dane nowej wizyty:
+Przykładowe dane wizyty:
 
 ```json
 {
-  "date": "2026-12-10",
+  "date": "2026-11-19",
   "time": "10:00",
   "doctor": "lek. wet. Anna Kowalska",
   "service": "Badanie kontrolne",
@@ -145,181 +100,225 @@ Przykładowe dane nowej wizyty:
 }
 ```
 
-## Konfiguracja
+### Kontrola stanu aplikacji
 
-| Zmienna | Miejsce użycia | Znaczenie |
-|---|---|---|
-| `DATABASE_URL` | Backend | Dane połączenia z PostgreSQL |
-| `PORT` | Backend | Port procesu API |
-| `VITE_API_BASE_URL` | Budowanie frontendu | Bazowy adres żądań API |
-| `API_ORIGIN` | Serwer frontendu | Adres backendu bez końcowej ścieżki `/api` |
-| `PORT` | Serwer frontendu | Port serwera udostępniającego stronę |
+Endpoint `/health` wykonuje połączenie z PostgreSQL i zapytanie `SELECT 1`.
 
-W Azure frontend jest budowany z:
+Przy poprawnym połączeniu zwraca HTTP 200 oraz pola:
 
-```env
-VITE_API_BASE_URL=/api
+```json
+{
+  "status": "UP",
+  "service": "VetBook API",
+  "database": "UP"
+}
 ```
 
-Serwer frontendu korzysta z adresu backendu ustawionego w `API_ORIGIN`. Jeżeli zmienna nie jest ustawiona, używa adresu aplikacji Azure podanego w `server.mjs`.
+Odpowiedź zawiera także `checkedAt` i `durationMs`.
 
-Zmienne `VITE_*` są umieszczane w kodzie przeglądarki podczas budowania. Nie wolno przechowywać w nich haseł ani danych dostępowych do bazy.
+Przy nieudanym sprawdzeniu bazy zwraca HTTP 500, `status: DOWN` i `database: DOWN`.
+
+Frontend przekazuje żądanie `/health` do backendu. Publiczny adres kontroli:
+
+https://vetbook-web-61698-bwaaeyeug6azdkd0.norwayeast-01.azurewebsites.net/health
+
+W obu App Services włączono Azure Health Check ze ścieżką `/health`.
 
 ## Uruchomienie lokalne
 
 ### Wymagania
 
-- Node.js 22 w aktualnym wydaniu poprawkowym.
-- npm.
-- PostgreSQL i klient `psql`.
+- Node.js 22, zgodnie z konfiguracją CI,
+- npm,
+- PostgreSQL,
 - Git.
 
-### Przygotowanie bazy
+### Baza danych
 
-W katalogu głównym projektu wykonaj:
+Utwórz bazę danych o nazwie `vetbook`, a następnie wykonaj skrypt:
 
 ```powershell
-createdb -U postgres vetbook
 psql -U postgres -d vetbook -f backend/sql/init.sql
 ```
 
-Skrypt `init.sql` służy do inicjalizacji bazy. Przed ponownym uruchomieniem na bazie zawierającej dane należy sprawdzić jego zawartość.
+Skrypt tworzy tabelę `appointments` i dodaje przykładowe terminy.
 
-### Uruchomienie backendu
+### Backend
 
-W pierwszym terminalu:
+Przejdź do katalogu backendu:
 
 ```powershell
 cd backend
 npm ci
 ```
 
-Utwórz `backend/.env`:
+Utwórz plik `.env` na podstawie `.env.example`:
 
 ```env
 PORT=3000
 DATABASE_URL=postgresql://USER:PASSWORD@localhost:5432/vetbook
 ```
 
-Zastąp `USER` i `PASSWORD` lokalnymi danymi dostępowymi.
-
-Uruchom:
+Uruchom API:
 
 ```powershell
 npm run dev
 ```
 
-API będzie dostępne pod adresem:
+Backend będzie dostępny pod adresem:
 
-```text
-http://localhost:3000
-```
+`http://localhost:3000`
 
-Test procesu backendu:
+Kontrola połączenia z bazą:
 
-```text
-http://localhost:3000/health
-```
+`http://localhost:3000/health`
 
-### Uruchomienie frontendu w trybie deweloperskim
+### Frontend
 
-W drugim terminalu, z katalogu głównego projektu:
+W drugim terminalu przejdź do katalogu frontendu:
 
 ```powershell
 cd frontend
 npm ci
-$env:VITE_API_BASE_URL="http://localhost:3000/api"
+```
+
+Utwórz plik `.env`:
+
+```env
+VITE_API_BASE_URL=http://localhost:3000/api
+```
+
+Uruchom aplikację:
+
+```powershell
 npm run dev
 ```
 
-Otwórz adres wyświetlony przez Vite w terminalu.
+Frontend będzie dostępny pod adresem:
 
-W tym trybie przeglądarka wywołuje lokalny backend bezpośrednio.
+`http://localhost:5173`
 
-### Uruchomienie frontendu z przekazywaniem żądań
+## Wdrożenie i CI/CD
 
-Przy działającym backendzie wykonaj w folderze `frontend`:
-
-```powershell
-$env:VITE_API_BASE_URL="/api"
-npm run build
-Copy-Item server.mjs dist/server.mjs
-$env:API_ORIGIN="http://localhost:3000"
-$env:PORT="8080"
-node dist/server.mjs
-```
-
-Otwórz:
-
-```text
-http://localhost:8080
-```
-
-W tym wariancie przeglądarka wywołuje `/api/...` na porcie 8080, a serwer frontendu przekazuje żądania do backendu na porcie 3000.
-
-## CI/CD
-
-Workflow znajduje się w:
-
-```text
-.github/workflows/ci.yml
-```
+Workflow znajduje się w `.github/workflows/ci.yml`.
 
 Proces obejmuje:
 
-1. Skanowanie sekretów przez Gitleaks.
-2. Skanowanie podatności przez Trivy.
-3. Instalację zależności i budowanie frontendu.
-4. Sprawdzenie składni serwera frontendu i plików backendu.
-5. Test odpowiedzi backendu na `/health` i nieistniejącą ścieżkę.
-6. Wdrożenie backendu i frontendu po zmianach na `main`.
+1. Skanowanie sekretów przy użyciu Gitleaks.
+2. Skanowanie podatności przy użyciu Trivy.
+3. Budowanie frontendu i sprawdzanie składni backendu.
+4. Testy HTTP z tymczasową bazą PostgreSQL.
+5. Wdrożenie backendu i frontendu do Azure po zmianach w gałęzi `main`.
 
-Testy HTTP w CI nie sprawdzają pełnego działania operacji na produkcyjnej bazie danych. Pobieranie i zapis wizyt są sprawdzane osobno po wdrożeniu.
+Testy sprawdzają:
 
-### Logowanie do Azure
+- odpowiedź HTTP 200 i status `UP` przy dostępnej bazie,
+- odpowiedź HTTP 500 i status `DOWN` przy niedostępnej bazie,
+- przekazywanie health check przez frontend,
+- udostępnianie strony głównej,
+- przekazywanie odpowiedzi HTTP 404 z backendu.
 
-GitHub Actions korzysta z OIDC i tożsamości:
+Test niedostępności bazy odbywa się w GitHub Actions i nie zmienia bazy produkcyjnej.
 
-```text
-id-vetbook-github
+Logowanie do Azure wykorzystuje OIDC oraz tożsamość `id-vetbook-github`.
+
+GitHub Actions korzysta z sekretów:
+
+- `AZURE_CLIENT_ID`,
+- `AZURE_TENANT_ID`,
+- `AZURE_SUBSCRIPTION_ID`.
+
+Frontend jest budowany z ustawieniem:
+
+```env
+VITE_API_BASE_URL=/api
 ```
 
-W repozytorium skonfigurowano sekrety:
+Do katalogu wynikowego `dist` kopiowany jest również `server.mjs`.
 
-```text
-AZURE_CLIENT_ID
-AZURE_TENANT_ID
-AZURE_SUBSCRIPTION_ID
-```
-
-Tożsamości przypisano rolę Website Contributor w grupie zasobów projektu.
-
-### Wdrożenie backendu
-
-Publikowany katalog:
-
-```text
-backend/
-```
-
-Polecenie uruchomienia:
+Polecenie startowe backendu:
 
 ```text
 node src/server.js
 ```
 
-### Wdrożenie frontendu
-
-Publikowany katalog:
-
-```text
-frontend/dist/
-```
-
-Podczas budowania plik `server.mjs` jest kopiowany do `dist`.
-
-Polecenie uruchomienia:
+Polecenie startowe frontendu:
 
 ```text
 node /home/site/wwwroot/server.mjs
 ```
+
+Adres docelowego API dla serwera frontendu można określić przez zmienną `API_ORIGIN`.
+
+## Monitoring i logowanie
+
+Wspólny workspace Log Analytics ma nazwę `law-vetbook-61698`.
+
+Ustawienia diagnostyczne wysyłają do niego:
+
+- logi HTTP i konsoli backendu,
+- logi HTTP i konsoli frontendu,
+- logi serwera PostgreSQL.
+
+Backend zapisuje zdarzenia HTTP w formacie JSON. Wpis zawiera czas zdarzenia, nazwę usługi, metodę, ścieżkę, kod odpowiedzi i czas obsługi w milisekundach.
+
+Logi aplikacji można odczytać zapytaniem:
+
+```kusto
+AppServiceConsoleLogs
+| where TimeGenerated > ago(24h)
+| where _ResourceId contains "vetbook-api-61698"
+| project TimeGenerated, ResultDescription
+| order by TimeGenerated desc
+| take 50
+```
+
+Logi PostgreSQL:
+
+```kusto
+PGSQLServerLogs
+| where TimeGenerated > ago(24h)
+| where LogicalServerName =~ "psql-vetbook-61698"
+| order by TimeGenerated desc
+| take 50
+```
+
+Dashboard `VetBook Monitoring` prezentuje wykorzystanie CPU i pamięci planu App Service, średni czas obsługi żądań API oraz liczbę odpowiedzi HTTP.
+
+Metryki CPU i pamięci dotyczą wspólnego planu frontendu i backendu. Czas obsługi API jest obliczany na podstawie pola `durationMs` w logach backendu i nie obejmuje pełnego czasu komunikacji z przeglądarką.
+
+## Kontrola kosztów
+
+Dla grupy zasobów `rg-vetbook-cloud` skonfigurowano budżet `budget-vetbook-monthly`.
+
+Budżet wynosi 10 EUR i odnawia się co miesiąc. Powiadomienia e-mail dotyczą rzeczywistych kosztów przy progach 50%, 80% i 100%.
+
+Budżet nie zatrzymuje automatycznie zasobów po przekroczeniu kwoty.
+
+## Walidacja i obsługa błędów
+
+Formularz sprawdza:
+
+- obecność daty,
+- obecność godziny,
+- wybór lekarza,
+- nazwę usługi o długości co najmniej trzech znaków.
+
+API dodatkowo waliduje otrzymane dane i zwraca odpowiednie kody błędów, między innymi `400` oraz `404`. Frontend pokazuje komunikaty o ładowaniu, błędach połączenia i prawidłowym wykonaniu operacji.
+
+Błędy wewnętrzne API zwracają HTTP 500 bez ujawniania szczegółów połączenia z bazą. Błąd komunikacji serwera frontendu z API zwraca HTTP 502.
+
+## Bezpieczeństwo konfiguracji
+
+Dane dostępowe są przekazywane przez zmienne środowiskowe. Pliki `.env` nie są zapisywane w repozytorium. Repozytorium zawiera wyłącznie pliki `.env.example` bez prawdziwych haseł.
+
+Frontend jest dostępny przez HTTPS, a żądania HTTP są przekierowywane do HTTPS.
+
+Baza PostgreSQL korzysta z dostępu prywatnego. Ograniczenia wejścia do API są realizowane przez App Service Access Restrictions.
+
+Logi żądań backendu nie zapisują treści formularzy, nagłówków autoryzacji ani wartości `DATABASE_URL`.
+
+## Autor
+
+Dominik Janowski  
+Numer albumu: 61698  

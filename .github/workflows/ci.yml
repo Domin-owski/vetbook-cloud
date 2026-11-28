@@ -70,7 +70,7 @@ jobs:
       - name: Build frontend
         working-directory: frontend
         env:
-          VITE_API_BASE_URL: http://localhost:3000/api
+          VITE_API_BASE_URL: /api
         run: npm run build
 
       - name: Check frontend build output
@@ -170,14 +170,25 @@ jobs:
           package: ./backend
           startup-command: node src/server.js
   deploy-frontend:
-    name: Deploy frontend to Azure
-    needs: build-test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
+      - name: Zbuduj frontend VetBook
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: /api
+        run: |
+          npm ci
+          node --check server.mjs
+          npm run build
+          cp server.mjs dist/server.mjs
+          test -f dist/index.html
+          test -f dist/server.mjs
 
+      - name: Wdróż frontend VetBook
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: vetbook-web-61698
+          package: ./frontend/dist
+          startup-command: node /home/site/wwwroot/server.mjs
+          
     steps:
       - uses: actions/checkout@v4
 

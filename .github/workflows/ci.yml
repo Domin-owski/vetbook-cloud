@@ -67,18 +67,25 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Check frontend server syntax
+        working-directory: frontend
+        run: node --check server.mjs
+
       - name: Build frontend
         working-directory: frontend
         env:
-          VITE_API_BASE_URL: http://localhost:3000/api
-        run: npm run build
+          VITE_API_BASE_URL: /api
+        run: |
+          npm run build
+          cp server.mjs dist/server.mjs
 
       - name: Check frontend build output
         working-directory: frontend
         run: |
           test -s dist/index.html
           test -d dist/assets
-          echo "PASS: frontend build contains index.html and assets"
+          test -s dist/server.mjs
+          echo "PASS: frontend build contains HTML, assets and server"
 
       - name: Install backend dependencies
         working-directory: backend
@@ -134,76 +141,88 @@ jobs:
           assert.equal(error.error, "Nie znaleziono endpointu");
           console.log("PASS: unknown endpoint returns 404");
           JS
+
   deploy-backend:
     name: Deploy backend to Azure
     needs: build-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
     permissions:
       contents: read
       id-token: write
 
     steps:
-      - name: Pobierz kod
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Przygotuj Node.js
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
 
-      - name: Zainstaluj zależności backendu
+      - name: Install backend production dependencies
         working-directory: backend
         run: npm ci --omit=dev
 
-      - name: Zaloguj się do Azure
+      - name: Login to Azure
         uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Wdróż backend VetBook
+      - name: Deploy backend
         uses: azure/webapps-deploy@v3
         with:
           app-name: vetbook-api-61698
           package: ./backend
           startup-command: node src/server.js
+
   deploy-frontend:
     name: Deploy frontend to Azure
     needs: build-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+
     permissions:
       contents: read
       id-token: write
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
 
-      - name: Zbuduj frontend VetBook
+      - name: Build frontend
         working-directory: frontend
         env:
-          VITE_API_BASE_URL: 'https://vetbook-api-61698-hjgsh5dwb5fcgpdn.norwayeast-01.azurewebsites.net/api'
+          VITE_API_BASE_URL: /api
         run: |
           npm ci
+          node --check server.mjs
           npm run build
-          test -f dist/index.html
+          cp server.mjs dist/server.mjs
+          test -s dist/index.html
+          test -d dist/assets
+          test -s dist/server.mjs
 
-      - name: Zaloguj się do Azure
+      - name: Login to Azure
         uses: azure/login@v2
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Wdróż frontend VetBook
+      - name: Deploy frontend
         uses: azure/webapps-deploy@v3
         with:
           app-name: vetbook-web-61698
           package: ./frontend/dist
-          startup-command: pm2 serve /home/site/wwwroot --no-daemon --spa
+          startup-command: node /home/site/wwwroot/server.mjs

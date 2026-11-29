@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { API_BASE_URL } from "../config/api.js";
 
 const WEEK_DAYS = ["Pon", "Wt", "Śr", "Czw", "Pt", "Sob", "Niedz"];
@@ -45,7 +45,23 @@ export default function AppointmentList() {
   const [formErrors, setFormErrors] = useState({});
   const [editingId, setEditingId] = useState(null);
 
+  const operationRef = useRef(false);
+  const [offline, setOffline] = useState(!navigator.onLine);
+  const busy = loading || workingId !== null || offline;
+
+  useEffect(() => {
+    const updateNetwork = () => setOffline(!navigator.onLine);
+    window.addEventListener("online", updateNetwork);
+    window.addEventListener("offline", updateNetwork);
+    return () => {
+      window.removeEventListener("online", updateNetwork);
+      window.removeEventListener("offline", updateNetwork);
+    };
+  }, []);
+
   async function apiRequest(path = "", options = {}) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
     try {
       const response = await fetch(
         `${API_BASE_URL}/appointments${path}`,
@@ -55,10 +71,16 @@ export default function AppointmentList() {
             ...options.headers,
           },
           ...options,
+          signal: controller.signal,
         },
       );
 
-      const data = await response.json().catch(() => ({}));
+      if (response.status >= 500) {
+        throw new Error("Usługa jest chwilowo niedostępna. Spróbuj ponownie za chwilę.");
+      }
+      const data = await response.json().catch(() => {
+        throw new Error("Nie udało się odczytać odpowiedzi serwera. Spróbuj ponownie.");
+      });
 
       if (!response.ok) {
         throw new Error(
@@ -68,13 +90,18 @@ export default function AppointmentList() {
 
       return data;
     } catch (requestError) {
+      if (requestError.name === "AbortError") {
+        throw new Error("Serwer nie odpowiedział na czas. Odśwież listę przed ponowieniem zapisu, aby sprawdzić, czy wizyta została dodana.");
+      }
       if (requestError instanceof TypeError) {
         throw new Error(
-          "Brak połączenia z API. Sprawdź, czy backend jest uruchomiony.",
+          "Nie udało się połączyć. Sprawdź połączenie z internetem i spróbuj ponownie.",
         );
       }
 
       throw requestError;
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
@@ -84,6 +111,13 @@ export default function AppointmentList() {
       setError("");
 
       const data = await apiRequest();
+      if (!Array.isArray(data) || data.some((item) =>
+        !item || typeof item.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(item.date) ||
+        typeof item.service !== "string" || typeof item.doctor !== "string" ||
+        typeof item.time !== "string" || typeof item.available !== "boolean"
+      )) {
+        throw new Error("Nie udało się odczytać listy wizyt. Spróbuj ponownie.");
+      }
       setAppointments(data);
 
       if (data.length > 0) {
@@ -212,6 +246,9 @@ export default function AppointmentList() {
       errors.service = "Wpisz nazwę usługi";
     }
 
+    if (form.service.trim().length > 120) {
+      errors.service = "Nazwa usługi może mieć najwyżej 120 znaków";
+    }
     return errors;
   }
 
@@ -223,6 +260,7 @@ export default function AppointmentList() {
 
   async function saveAppointment(event) {
     event.preventDefault();
+    if (operationRef.current || busy) return;
 
     const errors = validateForm();
 
@@ -236,6 +274,7 @@ export default function AppointmentList() {
     try {
       setError("");
       setSuccess("");
+      operationRef.current = true;
       setWorkingId(editingId ?? "new");
 
       const appointmentData = {
@@ -268,11 +307,13 @@ export default function AppointmentList() {
     } catch (requestError) {
       setError(requestError.message);
     } finally {
+      operationRef.current = false;
       setWorkingId(null);
     }
   }
 
   function startEditing(appointment) {
+    if (operationRef.current || busy) return;
     setEditingId(appointment.id);
 
     setForm({
@@ -294,7 +335,9 @@ export default function AppointmentList() {
   }
 
   async function reserveAppointment(id) {
+    if (operationRef.current || busy) return;
     try {
+      operationRef.current = true;
       setWorkingId(id);
       setError("");
       setSuccess("");
@@ -311,11 +354,13 @@ export default function AppointmentList() {
     } catch (requestError) {
       setError(requestError.message);
     } finally {
+      operationRef.current = false;
       setWorkingId(null);
     }
   }
 
   async function removeAppointment(id) {
+    if (operationRef.current || busy) return;
     const confirmed = window.confirm(
       "Czy na pewno chcesz usunąć tę wizytę?",
     );
@@ -325,6 +370,7 @@ export default function AppointmentList() {
     }
 
     try {
+      operationRef.current = true;
       setWorkingId(id);
       setError("");
       setSuccess("");
@@ -342,6 +388,7 @@ export default function AppointmentList() {
     } catch (requestError) {
       setError(requestError.message);
     } finally {
+      operationRef.current = false;
       setWorkingId(null);
     }
   }
@@ -374,28 +421,37 @@ export default function AppointmentList() {
         </div>
       </div>
 
+      {offline && (
+        <div className="status-message error-message" role="alert">
+          Brak połączenia z internetem. Wprowadzone dane pozostają w formularzu. Po odzyskaniu połączenia spróbuj ponownie.
+        </div>
+      )}
       {error && (
-        <div className="status-message error-message">
-          {error}
+        <div className="status-message error-message" role="alert">
+          <p>{error}</p>
+          <button type="button" onClick={loadAppointments} disabled={busy}>Odśwież listę wizyt</button>
         </div>
       )}
 
       {success && (
-        <div className="status-message success-message">
+        <div className="status-message success-message" role="status">
           {success}
         </div>
       )}
 
       {loading && (
-        <div className="status-message">
+        <div className="status-message" role="status">
           Ładowanie wizyt…
         </div>
       )}
 
+      {workingId !== null && <div className="status-message" role="status">Zapisywanie zmian…</div>}
       <form
+        aria-busy={workingId !== null}
         className="appointment-form-card"
         onSubmit={saveAppointment}
       >
+        <fieldset disabled={busy} className="form-fields">
         <div>
           <span className="eyebrow">
             {editingId ? "Edycja wizyty" : "Nowa wizyta"}
@@ -486,7 +542,7 @@ export default function AppointmentList() {
           <div className="form-actions">
             <button
               type="submit"
-              disabled={workingId !== null}
+              disabled={busy}
             >
               {editingId ? "Zapisz zmiany" : "Dodaj wizytę"}
             </button>
@@ -502,6 +558,7 @@ export default function AppointmentList() {
             )}
           </div>
         </div>
+        </fieldset>
       </form>
 
       <div className="booking-layout">
@@ -640,8 +697,7 @@ export default function AppointmentList() {
                             type="button"
                             disabled={
                               !appointment.available ||
-                              workingId ===
-                                appointment.id
+                              busy
                             }
                             onClick={() =>
                               reserveAppointment(
@@ -656,6 +712,7 @@ export default function AppointmentList() {
 
                           <button
                             className="edit-button"
+                            disabled={busy}
                             type="button"
                             onClick={() =>
                               startEditing(appointment)
@@ -668,7 +725,7 @@ export default function AppointmentList() {
                             className="delete-button"
                             type="button"
                             disabled={
-                              workingId === appointment.id
+                              busy
                             }
                             onClick={() =>
                               removeAppointment(

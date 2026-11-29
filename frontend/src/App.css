@@ -331,3 +331,9 @@ main { min-height: 100vh; }
     grid-column: auto;
   }
 }
+/* Stabilizacja formularza i układu przy długich danych. */
+.form-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.slot-details { min-width: 0; overflow-wrap: anywhere; }
+.slot-details h4, .slot-details p { overflow-wrap: anywhere; }
+button:disabled { cursor: not-allowed; opacity: .65; }
+.status-message p { margin: 0 0 .5rem; }

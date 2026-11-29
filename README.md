@@ -430,3 +430,7 @@ Do sprawdzenia zapisu materiałów z błędu uruchom workflow ręcznie z
 `force_failure=true`. Ten przebieg celowo kończy scenariusz E2E nieudaną asercją,
 po zapisaniu i odczytaniu własnej wizyty. Nie wyłącza aplikacji ani bazy danych.
 Po pobraniu materiałów uruchom workflow ponownie z `force_failure=false`.
+
+## Stabilizacja wydania (blok 12)
+
+W fazie Code Freeze zakres nie obejmuje nowych funkcji biznesowych. Opis napraw, testów i procedury wydania znajduje się w [docs/blok12-stabilizacja.md](docs/blok12-stabilizacja.md). Testy walidatora uruchamia polecenie `node --test backend/src/validators/appointmentValidator.test.js`, a testy warunków skrajnych UI: `npm run test:stabilization` w katalogu `tests`. Testy UI wykorzystują kontrolowane odpowiedzi sieciowe na lokalnym frontendzie. Dotychczasowe testy API i E2E nadal weryfikują wdrożoną aplikację.

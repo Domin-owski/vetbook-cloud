@@ -3,19 +3,27 @@ import { z } from "zod";
 const appointmentSchema = z.object({
   date: z
     .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data musi mieć format RRRR-MM-DD"),
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Data musi mieć format RRRR-MM-DD")
+    .refine((value) => {
+      const date = new Date(value + "T00:00:00Z");
+      return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+    }, "Podaj prawidłową datę"),
 
   time: z
     .string()
-    .regex(/^\d{2}:\d{2}$/, "Godzina musi mieć format GG:MM"),
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Godzina musi mieć format GG:MM"),
 
   doctor: z
     .string()
-    .min(3, "Nazwa lekarza musi mieć co najmniej 3 znaki"),
+    .trim()
+    .min(3, "Nazwa lekarza musi mieć co najmniej 3 znaki")
+    .max(120, "Nazwa lekarza może mieć najwyżej 120 znaków"),
 
   service: z
     .string()
-    .min(3, "Nazwa usługi musi mieć co najmniej 3 znaki"),
+    .trim()
+    .min(3, "Nazwa usługi musi mieć co najmniej 3 znaki")
+    .max(120, "Nazwa usługi może mieć najwyżej 120 znaków"),
 
   available: z.boolean({
     message: "Pole available musi mieć wartość true albo false",

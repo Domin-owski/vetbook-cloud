@@ -1,0 +1,66 @@
+name: VetBook API and E2E
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      force_failure:
+        description: 'Kontrolowany błąd testu: sprawdzenie screenshot, video i trace'
+        type: boolean
+        default: false
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vetbook-live-integration-tests
+  cancel-in-progress: false
+
+jobs:
+  integration-tests:
+    name: API and Playwright E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      LIVE_APP_URL: ${{ vars.LIVE_APP_URL || 'https://vetbook-web-61698-bwaaeyeug6azdkd0.norwayeast-01.azurewebsites.net' }}
+      E2E_FORCE_FAILURE: ${{ inputs.force_failure && 'true' || 'false' }}
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tests/package-lock.json
+      - name: Install test dependencies
+        run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Wait for deployed application
+        run: node wait-for-app.js
+      - name: Run API and E2E tests (headless)
+        run: npm test
+      - name: Upload HTML and JUnit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            tests/playwright-report/
+            tests/test-results/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Upload failure screenshots, videos and traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            tests/test-results/**/*.png
+            tests/test-results/**/*.webm
+            tests/test-results/**/*.zip
+          if-no-files-found: warn
+          retention-days: 14

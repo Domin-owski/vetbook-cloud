@@ -288,3 +288,8 @@ jobs:
           app-name: vetbook-web-61698
           package: ./frontend/dist
           startup-command: node /home/site/wwwroot/server.mjs
+
+  post-deploy-tests:
+    name: Post-deploy API and E2E
+    needs: [deploy-backend, deploy-frontend]
+    uses: ./.github/workflows/tests.yml

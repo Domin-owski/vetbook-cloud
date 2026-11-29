@@ -209,6 +209,7 @@ Proces obejmuje:
 3. Budowanie frontendu i sprawdzanie składni backendu.
 4. Testy HTTP z tymczasową bazą PostgreSQL.
 5. Wdrożenie backendu i frontendu do Azure po zmianach w gałęzi `main`.
+6. Testy API i Playwright E2E po wdrożeniu obu aplikacji oraz zapis raportów.
 
 Testy sprawdzają:
 
@@ -322,3 +323,110 @@ Logi żądań backendu nie zapisują treści formularzy, nagłówków autoryzacj
 
 Dominik Janowski  
 Numer albumu: 61698  
+
+## Testy integracyjne i E2E
+
+Testy znajdują się w katalogu `tests`. Playwright sprawdza zarówno REST API,
+jak i formularz w prawdziwej przeglądarce Chromium. Testy nie zastępują odpowiedzi
+API atrapami. Korzystają z wdrożonej aplikacji i jej bazy PostgreSQL.
+
+### Uruchomienie z komputera przeciwko aplikacji w Azure
+
+Wymagane: Node.js 22 lub nowszy oraz npm. W PowerShell, z głównego folderu repozytorium:
+
+```powershell
+cd tests
+npm ci
+npx playwright install chromium
+$env:LIVE_APP_URL="https://vetbook-web-61698-bwaaeyeug6azdkd0.norwayeast-01.azurewebsites.net"
+npm run test:api
+npm run test:e2e
+```
+
+Oba zestawy w jednym przebiegu:
+
+```powershell
+npm test
+npm run report
+```
+
+`LIVE_APP_URL` to adres strony głównej frontendu, bez `/api` i `/health`.
+Dzięki proxy frontendu testy nie wymagają publicznego otwarcia backendu.
+Przy używaniu firmowego proxy można opcjonalnie ustawić `TEST_PROXY`.
+
+### Uruchomienie przeciwko środowisku lokalnemu
+
+Przygotuj PostgreSQL i backend zgodnie z sekcją „Uruchomienie lokalne”.
+Następnie w drugim terminalu, z głównego folderu repozytorium:
+
+```powershell
+cd frontend
+npm ci
+$env:VITE_API_BASE_URL="/api"
+npm run build
+Copy-Item server.mjs dist/server.mjs
+$env:API_ORIGIN="http://127.0.0.1:3000"
+$env:PORT="8080"
+node dist/server.mjs
+```
+
+W trzecim terminalu:
+
+```powershell
+cd tests
+npm ci
+npx playwright install chromium
+$env:LIVE_APP_URL="http://127.0.0.1:8080"
+npm test
+```
+
+### Zakres weryfikacji
+
+| Zestaw | Sprawdzane zachowanie |
+|---|---|
+| API: health | HTTP 200, format JSON, status UP aplikacji i bazy |
+| API: lista | HTTP 200, tablica i typy pól każdej wizyty |
+| API: cykl wizyty | POST 201, ponowny odczyt danych, PATCH rezerwacji, DELETE i późniejsze 404 |
+| API: walidacja | Niepełne dane zwracają 400 i szczegóły błędów |
+| API: nieznana ścieżka | HTTP 404 i odpowiedź JSON |
+| E2E: formularz | Wypełnienie pól, zapis przez UI, widoczność wizyty i jej obecność po odświeżeniu |
+
+Każdy test tworzy własną nazwę `TEST-API-...` albo `TEST-E2E-...` z UUID.
+Sekcja `finally` usuwa wyłącznie rekordy z dokładnie tą nazwą, także przy nieudanej
+asercji. Testy nie usuwają istniejących wizyt użytkowników. Nagłe przerwanie procesu
+lub niedostępność API może uniemożliwić sprzątanie. Nie uruchamiaj wtedy masowego
+usuwania danych; sprawdź nazwę konkretnej wizyty testowej w raporcie.
+
+### GitHub Actions i raporty
+
+Po pomyślnym wdrożeniu backendu **i** frontendu workflow `ci.yml` wywołuje
+`.github/workflows/tests.yml`. Testy działają w trybie headless. Opcjonalna zmienna
+repozytorium `LIVE_APP_URL` pozwala zmienić adres docelowy; domyślnie używany jest
+adres VetBook w Azure.
+
+Workflow **VetBook API and E2E** można też uruchomić ręcznie przez
+**Actions → VetBook API and E2E → Run workflow**. Zostaw `force_failure` wyłączone
+dla zwykłego uruchomienia.
+
+Wynik `6 passed` i kod wyjścia 0 oznaczają przejście pięciu testów API i jednego
+scenariusza E2E. Nieudana asercja powoduje niezerowy kod wyjścia i czerwony krok CI.
+Testy uruchamiane po wdrożeniu nie wykonują automatycznego rollbacku.
+
+Artefakt `test-reports-...` zawiera raport HTML, JUnit i wyniki testów.
+W udanym teście E2E zapisuje się także `E2E-wizyta-po-odswiezeniu.png`.
+Przy błędzie testu przeglądarkowego Playwright zachowuje screenshot, film WebM
+oraz `trace.zip`; krok z `if: failure()` przesyła je jako `failure-evidence-...`.
+Błąd instalacji zależności lub test wyłącznie API może nie mieć filmu ani zdjęcia.
+Artefakty są przechowywane przez 14 dni.
+
+Lokalny raport otwiera `npm run report`. Po pobraniu artefaktu z GitHuba
+rozpakuj go i otwórz raport poleceniem:
+
+```powershell
+npx playwright show-report "C:\sciezka\do\playwright-report"
+```
+
+Do sprawdzenia zapisu materiałów z błędu uruchom workflow ręcznie z
+`force_failure=true`. Ten przebieg celowo kończy scenariusz E2E nieudaną asercją,
+po zapisaniu i odczytaniu własnej wizyty. Nie wyłącza aplikacji ani bazy danych.
+Po pobraniu materiałów uruchom workflow ponownie z `force_failure=false`.

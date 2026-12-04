@@ -1,0 +1,17 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.tmp
+*.log
+coverage/
+playwright-report/
+test-results/
+stabilization-report/
+stabilization-results/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example

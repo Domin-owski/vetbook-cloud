@@ -1,10 +1,20 @@
 # VetBook Cloud
 
+[![CI/CD](https://github.com/Domin-owski/vetbook-cloud/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Domin-owski/vetbook-cloud/actions/workflows/ci.yml)
+[![Azure Live](https://img.shields.io/badge/Azure-Live-0078D4)](https://vetbook-web-61698-bwaaeyeug6azdkd0.norwayeast-01.azurewebsites.net/)
+[Wydanie v1.0.0-rc1](https://github.com/Domin-owski/vetbook-cloud/releases/tag/v1.0.0-rc1)
+
 VetBook Cloud to aplikacja do przeglądania i rezerwowania wizyt weterynaryjnych. Użytkownik może wybrać dzień w kalendarzu, sprawdzić wolne terminy oraz zarezerwować wizytę. Aplikacja umożliwia również dodawanie, edytowanie i usuwanie terminów.
 
 Repozytorium projektu: [github.com/Domin-owski/vetbook-cloud](https://github.com/Domin-owski/vetbook-cloud)
 
 Aplikacja: [VetBook Cloud](https://vetbook-web-61698-bwaaeyeug6azdkd0.norwayeast-01.azurewebsites.net/)
+
+## Autor i role
+
+| Autor | Numer albumu | Zakres odpowiedzialności |
+|---|---|---|
+| Dominik Janowski | 61698 | Koordynacja projektu (PM), frontend, REST API, baza danych, konfiguracja Azure, CI/CD, testy i dokumentacja |
 
 ## Funkcje aplikacji
 
@@ -48,7 +58,27 @@ W środowisku Azure przygotowano sieć `vnet-vetbook` o zakresie `10.0.0.0/16`:
 | snet-app | 10.0.2.0/24 | Integracja sieciowa backendu |
 | snet-db | 10.0.3.0/24 | PostgreSQL |
 
-![Architektura VetBook Cloud w Azure](docs/architecture-3tier.svg)
+```mermaid
+flowchart TD
+  U["Przeglądarka użytkownika"] -->|"HTTPS 443"| W["Azure App Service: frontend React i proxy Node.js"]
+  W -->|"HTTPS 443: /api i /health"| A["Azure App Service: REST API Express"]
+  R["Access Restrictions API"] -. "Ograniczenie ruchu przychodzącego" .-> A
+  subgraph V["vnet-vetbook 10.0.0.0/16"]
+    SW["snet-web 10.0.1.0/24: integracja frontendu"]
+    SA["snet-app 10.0.2.0/24: integracja API"]
+    D[("snet-db 10.0.3.0/24: PostgreSQL Flexible Server")]
+    SA -->|"TCP 5432, TLS; nsg-db"| D
+  end
+  W -. "Integracja ruchu wychodzącego" .-> SW
+  A --> SA
+  W -. "Logi HTTP i konsoli" .-> L["Log Analytics: law-vetbook-61698"]
+  A -. "Logi HTTP i konsoli" .-> L
+  D -. "Logi PostgreSQL" .-> L
+  G["GitHub Actions: OIDC, testy i wdrożenie"] -.-> W
+  G -.-> A
+```
+
+App Service jest usługą PaaS. Integracja VNet dotyczy ruchu wychodzącego i sama nie tworzy prywatnego punktu wejścia do API. Dostęp przychodzący API ograniczają Access Restrictions. Baza korzysta z prywatnego dostępu i prywatnego DNS. Projekt nie używa osobnego AWS ALB ani CloudWatch.
 
 Szczegółowy opis znajduje się w pliku [docs/architecture.md](docs/architecture.md).
 
@@ -79,14 +109,31 @@ Kod aplikacji korzysta ze zmiennej `DATABASE_URL`, dzięki czemu parametry poł�
 
 ## Endpointy REST API
 
-| Metoda | Endpoint | Opis |
+| Metoda | Endpoint | Parametry / treść | Sukces | Błędy |
+|---|---|---|---|---|
+| GET | `/health` | Brak | 200: status UP i database UP | 500: baza niedostępna |
+| GET | `/api/appointments` | Brak; bez paginacji | 200: tablica wizyt | 500 |
+| GET | `/api/appointments/:id` | id: dodatnia liczba całkowita istniejącej wizyty | 200: obiekt wizyty | 404: brak wizyty; 500 |
+| POST | `/api/appointments` | JSON: date, time, doctor, service, available | 201: utworzona wizyta z id | 400: walidacja; 413: zbyt duży JSON; 500 |
+| PATCH | `/api/appointments/:id` | id; JSON z co najmniej jednym polem wizyty | 200: zaktualizowana wizyta | 400, 404, 413, 500 |
+| DELETE | `/api/appointments/:id` | id; bez treści | 200: message i appointment | 404, 500 |
+
+### Autoryzacja i format żądań
+
+Wersja demonstracyjna nie implementuje logowania, tokenów Bearer ani ról użytkowników. Endpointy nie wymagają nagłówka Authorization. Ograniczenia sieciowe App Service chronią bezpośredni adres API, ale nie zastępują autoryzacji użytkowników: operacje są dostępne przez publiczne proxy frontendu.
+
+Dla POST i PATCH wymagany jest `Content-Type: application/json`. Odpowiedzi API mają format JSON. Parametr `id` powinien być dodatnią liczbą całkowitą; obecna implementacja nie ma oddzielnej walidacji tego parametru i nieprawidłowy format może zwrócić 500. Nieznana ścieżka API zwraca 404. Proxy frontendu może zwrócić 502 przy błędzie połączenia, 413 dla treści powyżej 1 MiB i 405 dla niedozwolonej metody na /health.
+
+| Pole | Typ | Reguła |
 |---|---|---|
-| GET | `/health` | Sprawdzenie API i połączenia z PostgreSQL |
-| GET | `/api/appointments` | Pobranie wszystkich wizyt |
-| GET | `/api/appointments/:id` | Pobranie jednej wizyty |
-| POST | `/api/appointments` | Dodanie nowej wizyty |
-| PATCH | `/api/appointments/:id` | Aktualizacja lub rezerwacja wizyty |
-| DELETE | `/api/appointments/:id` | Usunięcie wizyty |
+| date | string | RRRR-MM-DD, rzeczywista data |
+| time | string | GG:MM, zakres 00:00–23:59 |
+| doctor | string | 3–120 znaków po przycięciu spacji |
+| service | string | 3–120 znaków po przycięciu spacji |
+| available | boolean | true lub false; rezerwacja ustawia false |
+| id | number | Nadawany przez bazę, występuje w odpowiedzi |
+
+POST wymaga wszystkich pięciu pól wejściowych. PATCH przyjmuje ich podzbiór. Błąd walidacji zwraca `{ "error": "Nieprawidłowe dane", "details": [{ "field": "service", "message": "..." }] }`.
 
 Przykładowe dane wizyty:
 
@@ -114,7 +161,7 @@ Przy poprawnym połączeniu zwraca HTTP 200 oraz pola:
 }
 ```
 
-Odpowiedź zawiera także `checkedAt` i `durationMs`.
+Udana odpowiedź zawiera także `checkedAt` i `durationMs`; odpowiedź DOWN zawiera `checkedAt`, bez `durationMs`.
 
 Przy nieudanym sprawdzeniu bazy zwraca HTTP 500, `status: DOWN` i `database: DOWN`.
 
@@ -133,12 +180,24 @@ W obu App Services włączono Azure Health Check ze ścieżką `/health`.
 - PostgreSQL,
 - Git.
 
-### Baza danych
+### Pobranie projektu i konfiguracja
 
-Utwórz bazę danych o nazwie `vetbook`, a następnie wykonaj skrypt:
+W PowerShell:
 
 ```powershell
-psql -U postgres -d vetbook -f backend/sql/init.sql
+git clone https://github.com/Domin-owski/vetbook-cloud.git
+cd vetbook-cloud
+Copy-Item backend/.env.example backend/.env
+Copy-Item frontend/.env.example frontend/.env
+```
+
+### Baza danych
+
+Utwórz bazę (jednorazowo), a następnie wczytaj schemat i przykładowe wizyty. psql i createdb muszą być dostępne w PATH. Polecenia poproszą o hasło lokalnego administratora PostgreSQL:
+
+```powershell
+createdb -h localhost -U postgres vetbook
+psql -h localhost -U postgres -d vetbook -f backend/sql/init.sql
 ```
 
 Skrypt tworzy tabelę `appointments` i dodaje przykładowe terminy.
@@ -152,7 +211,7 @@ cd backend
 npm ci
 ```
 
-Utwórz plik `.env` na podstawie `.env.example`:
+W skopiowanym pliku `backend/.env` ustaw dane użytkownika lokalnej bazy (np. postgres, zgodnie z poleceniami powyżej):
 
 ```env
 PORT=3000
@@ -198,6 +257,19 @@ Frontend będzie dostępny pod adresem:
 
 `http://localhost:5173`
 
+### Zmienne środowiskowe
+
+| Zmienna | Gdzie | Znaczenie |
+|---|---|---|
+| PORT | backend/.env | Port API, lokalnie 3000 |
+| DATABASE_URL | backend/.env lub ustawienia Azure API | Połączenie PostgreSQL; sekret, nie trafia do frontendu |
+| VITE_API_BASE_URL | frontend/.env lub krok build | Lokalnie http://localhost:3000/api; produkcyjnie /api. Publiczna wartość wbudowana w JS |
+| API_ORIGIN | środowisko procesu frontend/server.mjs | Adres backendu dla proxy; lokalnie http://127.0.0.1:3000 |
+| PORT | środowisko procesu frontend/server.mjs | Port serwera statycznego i proxy, domyślnie 8080 |
+| LIVE_APP_URL | środowisko testów | Adres frontendowego proxy dla testów API i E2E |
+
+Backend odczytuje .env z katalogu backend. Vite odczytuje frontend/.env. Serwer frontend/server.mjs nie ładuje .env samodzielnie: API_ORIGIN i PORT ustaw w powłoce lub Azure App Settings. Szablon główny .env.example jest spisem ustawień, a nie automatycznie ładowanym plikiem dla obu aplikacji.
+
 ## Wdrożenie i CI/CD
 
 Workflow znajduje się w `.github/workflows/ci.yml`.
@@ -206,7 +278,7 @@ Proces obejmuje:
 
 1. Skanowanie sekretów przy użyciu Gitleaks.
 2. Skanowanie podatności przy użyciu Trivy.
-3. Budowanie frontendu i sprawdzanie składni backendu.
+3. Budowanie frontendu, sprawdzanie składni backendu, 7 testów walidatora oraz 7 lokalnych testów stabilizacji UI.
 4. Testy HTTP z tymczasową bazą PostgreSQL.
 5. Wdrożenie backendu i frontendu do Azure po zmianach w gałęzi `main`.
 6. Testy API i Playwright E2E po wdrożeniu obu aplikacji oraz zapis raportów.
@@ -303,7 +375,7 @@ Formularz sprawdza:
 - obecność daty,
 - obecność godziny,
 - wybór lekarza,
-- nazwę usługi o długości co najmniej trzech znaków.
+- nazwę usługi o długości 3–120 znaków po przycięciu spacji.
 
 API dodatkowo waliduje otrzymane dane i zwraca odpowiednie kody błędów, między innymi `400` oraz `404`. Frontend pokazuje komunikaty o ładowaniu, błędach połączenia i prawidłowym wykonaniu operacji.
 
@@ -319,16 +391,11 @@ Baza PostgreSQL korzysta z dostępu prywatnego. Ograniczenia wejścia do API są
 
 Logi żądań backendu nie zapisują treści formularzy, nagłówków autoryzacji ani wartości `DATABASE_URL`.
 
-## Autor
-
-Dominik Janowski  
-Numer albumu: 61698  
-
 ## Testy integracyjne i E2E
 
 Testy znajdują się w katalogu `tests`. Playwright sprawdza zarówno REST API,
 jak i formularz w prawdziwej przeglądarce Chromium. Testy nie zastępują odpowiedzi
-API atrapami. Korzystają z wdrożonej aplikacji i jej bazy PostgreSQL.
+API atrapami. Korzystają z wdrożonej aplikacji i jej bazy PostgreSQL. Oddzielny zestaw test:stabilization używa lokalnego frontendu i kontrolowanych odpowiedzi sieciowych.
 
 ### Uruchomienie z komputera przeciwko aplikacji w Azure
 
@@ -434,3 +501,10 @@ Po pobraniu materiałów uruchom workflow ponownie z `force_failure=false`.
 ## Stabilizacja wydania (blok 12)
 
 W fazie Code Freeze zakres nie obejmuje nowych funkcji biznesowych. Opis napraw, testów i procedury wydania znajduje się w [docs/blok12-stabilizacja.md](docs/blok12-stabilizacja.md). Testy walidatora uruchamia polecenie `node --test backend/src/validators/appointmentValidator.test.js`, a testy warunków skrajnych UI: `npm run test:stabilization` w katalogu `tests`. Testy UI wykorzystują kontrolowane odpowiedzi sieciowe na lokalnym frontendzie. Dotychczasowe testy API i E2E nadal weryfikują wdrożoną aplikację.
+
+
+Kontrola repozytorium z 04.12.2026 (Gitleaks 8.24.2): skan aktualnych plików nie wykrył sekretów. Skan pełnej pobranej historii (`git --log-opts="--all"`) zgłosił jeden sztuczny znacznik testowy reguły `vetbook-demo-secret`, w pliku `docs/blok07-ci-test.txt`, commit `130264ce4cb7bdf806dd394b3dd3fbc8dcfe095e`. Znacznik służył sprawdzeniu blokady CI i nie jest poświadczeniem usługi. Historia pozostaje zachowana. Wynik automatycznego skanu nie stanowi gwarancji wykrycia każdego rodzaju sekretu.
+
+## Znane ograniczenia
+
+Wersja demonstracyjna nie posiada autoryzacji użytkowników ani zapisu offline. Po przekroczeniu czasu oczekiwania odśwież listę przed ponowieniem zapisu. Klient PostgreSQL dla połączeń zdalnych używa TLS z rejectUnauthorized=false; oznacza to brak weryfikacji certyfikatu serwera i wymaga poprawy przed zastosowaniem poza demonstracją. Terraform opisuje tylko zasoby obecne w jego plikach; nie należy zakładać, że odtworzy wszystkie ręczne ustawienia portalu Azure.

@@ -1,56 +1,34 @@
-Architektura VetBook Cloud w Microsoft Azure
+# Architektura VetBook Cloud
 
-![Schemat architektury 3-tier](architecture-3tier.svg)
+Aktualny diagram Mermaid jest osadzony bezpośrednio w [README](../README.md#architektura). Pliki architecture-3tier.svg i architecture-3tier.png zachowano jako historyczne materiały z wcześniejszego etapu projektu. Nie opisują w pełni obecnego modelu Azure App Service.
 
-## Sieć
+## Przepływ żądania
 
-- Grupa zasobów: `rg-vetbook-cloud`
-- Sieć wirtualna: `vnet-vetbook`
-- Zakres adresów VNet: `10.0.0.0/16`
-- Region zasobów sieciowych: `Norway East`
+1. Przeglądarka pobiera aplikację React przez HTTPS z vetbook-web-61698.
+2. Serwer frontend/server.mjs obsługuje pliki statyczne i przekazuje /api/* oraz /health do backendu przez HTTPS.
+3. App Service Access Restrictions ograniczają bezpośredni dostęp do vetbook-api-61698. Integracja VNet nie jest prywatnym punktem wejścia do API.
+4. Backend korzysta z integracji snet-app i łączy się z prywatnym PostgreSQL Flexible Server w snet-db przez TCP 5432. Nazwa bazy jest rozwiązywana przez prywatny DNS.
+5. Logi obu aplikacji i bazy trafiają do law-vetbook-61698.
 
-## Warstwy
+## Zasoby
 
-### Warstwa prezentacji
+| Element | Nazwa / zakres |
+|---|---|
+| Grupa zasobów | rg-vetbook-cloud |
+| Region | Norway East |
+| Sieć | vnet-vetbook, 10.0.0.0/16 |
+| Integracja frontendu | snet-web, 10.0.1.0/24 |
+| Integracja backendu | snet-app, 10.0.2.0/24 |
+| Baza PostgreSQL | psql-vetbook-61698, snet-db, 10.0.3.0/24 |
+| Plan App Service | ASP-rgvetbookcloud-9dc0, wspólny dla obu aplikacji |
+| Log Analytics | law-vetbook-61698 |
 
-- Podsieć: `snet-web`
-- Zakres: `10.0.1.0/24`
-- Technologia: React + Vite
-- Zabezpieczenie: `nsg-web`
-- Dozwolony ruch: HTTPS na porcie 443 z Internetu
+## Granice bezpieczeństwa
 
-### Warstwa aplikacji
+PostgreSQL korzysta z prywatnego dostępu. NSG kontroluje ruch podsieciowy, a Access Restrictions kontrolują dostęp przychodzący App Service. Publiczne proxy frontendu udostępnia operacje API bez logowania użytkownika. Nie należy utożsamiać ograniczeń sieciowych z autoryzacją aplikacyjną.
 
-- Podsieć: `snet-app`
-- Zakres: `10.0.2.0/24`
-- Technologia: Node.js + Express, REST API
-- Zabezpieczenie: `nsg-app`
-- Dozwolony ruch: TCP 3000 wyłącznie z `10.0.1.0/24`
-- Brak publicznego adresu IP
+Port 3000 dotyczy procesu backendu i lokalnego uruchomienia; publiczne wywołanie App Service używa HTTPS 443. Nie zakładamy, że aplikacje PaaS działają jak maszyny wirtualne umieszczone wewnątrz podsieci.
 
-### Warstwa danych
+## Wdrożenie
 
-- Podsieć: `snet-db`
-- Zakres: `10.0.3.0/24`
-- Technologia: PostgreSQL
-- Zabezpieczenie: `nsg-db`
-- Dozwolony ruch: TCP 5432 wyłącznie z `10.0.2.0/24`
-- Brak dostępu publicznego
-
-## Przepływ ruchu
-
-`Użytkownik -> HTTPS 443 -> snet-web -> TCP 3000 -> snet-app -> TCP 5432 -> snet-db`
-
-## Routing i bezpieczeństwo
-
-- Każda warstwa posiada osobną podsieć i osobną Network Security Group.
-- Reguły o priorytecie 100 zezwalają wyłącznie na wymagany ruch między warstwami.
-- Reguły o priorytecie 200 blokują pozostały ruch wewnątrz VNet do warstw prywatnych.
-- Tabela `rt-private-no-internet` zawiera trasę `0.0.0.0/0` z typem następnego przeskoku `None`.
-- Tabela tras jest skojarzona z `snet-app` i `snet-db`.
-- Dostęp administracyjny jest kontrolowany przez Microsoft Entra ID, Azure RBAC i MFA.
-- Dane konfiguracyjne aplikacji są przekazywane przez zmienne środowiskowe.
-
-## Infrastructure as Code
-
-Odpowiednik konfiguracji infrastruktury został zapisany w katalogu `terraform` w repozytorium projektu.
+GitHub Actions wykonuje skany i testy, następnie wdraża obie aplikacje po zmianie main. Dostęp do Azure wykorzystuje OIDC. Po wdrożeniu wykonywane są testy API i E2E. Terraform zawiera część konfiguracji infrastruktury; ustawienia ręczne w portalu wymagają oddzielnej weryfikacji przy odtwarzaniu środowiska.

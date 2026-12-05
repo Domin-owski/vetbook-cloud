@@ -6,7 +6,7 @@ function App() {
     <main>
       <header className="hero">
         <div>
-          <span className="brand">VetBook Cloud</span>
+          <span className="brand">VetBook Cloud | Live Demo</span>
           <h1>Dostępne wizyty weterynaryjne</h1>
           <p>Wybierz dogodny termin i zarezerwuj wizytę dla swojego zwierzęcia.</p>
         </div>
